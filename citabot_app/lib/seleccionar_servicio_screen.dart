@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-
 class SeleccionarServicioScreen extends StatelessWidget {
   final List<Map<String, dynamic>> servicios;
   const SeleccionarServicioScreen({super.key, required this.servicios});
@@ -8,10 +7,7 @@ class SeleccionarServicioScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Selecciona tipo de servicio'),
-        backgroundColor: Colors.deepPurple,
-      ),
+      appBar: AppBar(title: const Text('Selecciona tipo de servicio')),
       body: ListView.builder(
         itemCount: servicios.length,
         itemBuilder: (context, index) {

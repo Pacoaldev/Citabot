@@ -19,5 +19,15 @@ class Config {
   static String get fechasUrl => '$baseUrl/itv/fechas';
   static String get registerTokenUrl => '$baseUrl/register-token';
 
+  // Google Mobile Ads
+  static const String bannerAdUnitId = 'ca-app-pub-9610124391381160/2707419077';
+
+  // External reservation site (SITVAL)
+  static String reservaUrl({
+    required String store,
+    required String service,
+    required String date,
+  }) => 'https://citaitvsitval.com/?store=$store&service=$service&date=$date';
+
   // Note: installation/usage tracking endpoints removed
 }

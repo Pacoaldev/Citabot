@@ -49,10 +49,7 @@ class _FavoritosScreenState extends State<FavoritosScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Estaciones Favoritas'),
-        backgroundColor: Colors.deepPurple,
-      ),
+      appBar: AppBar(title: const Text('Estaciones Favoritas')),
       body: ListView.builder(
         itemCount: widget.estaciones.length,
         itemBuilder: (context, index) {

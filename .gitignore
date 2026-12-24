@@ -323,6 +323,7 @@ firebase-service-account.json
 key.properties
 **/*.keystore
 **/*.jks
+**/*.pem
 
 # Additional security patterns
 **/*secret*

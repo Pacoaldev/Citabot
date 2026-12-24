@@ -3,70 +3,23 @@ import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'horas_disponibles_screen.dart';
 import 'config.dart';
 import 'favoritos_screen.dart';
 import 'categorias_servicio.dart';
 import 'services/user_service.dart';
-
-// Plugin de notificaciones locales
-final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-    FlutterLocalNotificationsPlugin();
+import 'utils/fechas.dart';
 
 // Handler global para notificaciones en background
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   debugPrint('📨 Background message received: ${message.notification?.title}');
-  await _showLocalNotification(message);
-}
-
-// Funcion para inicializar notificaciones locales
-Future<void> _initializeLocalNotifications() async {
-  const AndroidInitializationSettings initializationSettingsAndroid =
-      AndroidInitializationSettings('@mipmap/ic_launcher');
-
-  const InitializationSettings initializationSettings = InitializationSettings(
-    android: initializationSettingsAndroid,
-  );
-
-  await flutterLocalNotificationsPlugin.initialize(
-    initializationSettings,
-    onDidReceiveNotificationResponse: (NotificationResponse response) {
-      debugPrint('Notification tapped: ${response.payload}');
-    },
-  );
-}
-
-// Función para mostrar notificación local
-Future<void> _showLocalNotification(RemoteMessage message) async {
-  const AndroidNotificationDetails androidPlatformChannelSpecifics =
-      AndroidNotificationDetails(
-        'citabot_channel',
-        'Citabot Notifications',
-        channelDescription: 'Notificaciones de citas ITV disponibles',
-        importance: Importance.max,
-        priority: Priority.high,
-        showWhen: true,
-        icon: '@mipmap/ic_launcher',
-      );
-
-  const NotificationDetails platformChannelSpecifics = NotificationDetails(
-    android: androidPlatformChannelSpecifics,
-  );
-
-  await flutterLocalNotificationsPlugin.show(
-    message.hashCode,
-    message.notification?.title ?? 'Nueva cita disponible',
-    message.notification?.body ?? 'Hay una nueva cita ITV disponible',
-    platformChannelSpecifics,
-  );
+  await UserService.showLocalNotification(message);
 }
 
 void main() async {
@@ -88,10 +41,12 @@ void main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-  await _initializeLocalNotifications();
+  await UserService.initializeLocalNotifications();
 
   runApp(const MyApp());
 
+  // UserService.initialize is the single token registration flow; it runs
+  // after runApp so startup is not blocked by the permission dialog/network.
   () async {
     try {
       await UserService.initialize();
@@ -128,6 +83,7 @@ class MyApp extends StatelessWidget {
           ),
           toolbarTextStyle: TextStyle(color: Colors.white, fontSize: 18),
           centerTitle: true,
+          elevation: 4,
         ),
       ),
       home: const MyHomePage(title: 'Citabot Home Page'),
@@ -146,13 +102,12 @@ class MyHomePage extends StatefulWidget {
 class _MyHomePageState extends State<MyHomePage> {
   BannerAd? _bannerAd;
   bool _isBannerAdReady = false;
-  String? _token;
 
   @override
   void initState() {
     super.initState();
     _bannerAd = BannerAd(
-      adUnitId: 'ca-app-pub-9610124391381160/2707419077',
+      adUnitId: Config.bannerAdUnitId,
       size: AdSize.banner,
       request: const AdRequest(),
       listener: BannerAdListener(
@@ -167,8 +122,6 @@ class _MyHomePageState extends State<MyHomePage> {
         },
       ),
     )..load();
-
-    _getTokenAndSend();
   }
 
   @override
@@ -177,61 +130,10 @@ class _MyHomePageState extends State<MyHomePage> {
     super.dispose();
   }
 
-  Future<void> _getTokenAndSend() async {
-    final token = await FirebaseMessaging.instance.getToken();
-    setState(() {
-      _token = token;
-    });
-    debugPrint("FCM Token: $token");
-    if (token != null) {
-      await sendTokenToBackend(token);
-    }
-  }
-
-  Future<void> sendTokenToBackend(String token) async {
-    final url = Uri.parse(Config.registerTokenUrl);
-    try {
-      String? userId;
-      const int maxRetries = 6;
-      for (int i = 0; i < maxRetries; i++) {
-        userId = UserService.getUserId();
-        if (userId != null) break;
-        await Future.delayed(const Duration(milliseconds: 500));
-      }
-
-      final prefs = await SharedPreferences.getInstance();
-      List<String> favoritos = prefs.getStringList('favoritos') ?? [];
-
-      final bodyMap = {
-        'token': token,
-        if (userId != null) 'user_id': userId,
-        if (favoritos.isNotEmpty) 'favoritos': favoritos,
-      };
-
-      final response = await http.post(
-        url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode(bodyMap),
-      );
-      if (response.statusCode == 200) {
-        debugPrint("Token enviado correctamente al backend");
-      } else {
-        debugPrint("Error al enviar token: ${response.statusCode}");
-      }
-    } catch (e) {
-      debugPrint("Error de conexión: $e");
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.deepPurple,
-        title: const Text('Citabot'),
-        centerTitle: true,
-        elevation: 4,
-      ),
+      appBar: AppBar(title: const Text('Citabot')),
       body: Stack(
         children: [
           Container(
@@ -243,211 +145,190 @@ class _MyHomePageState extends State<MyHomePage> {
                 end: Alignment.bottomCenter,
               ),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Logo Citabot
-                Image.asset(
-                  'assets/images/citabot.png',
-                  width: 120,
-                  height: 120,
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Bienvenido a Citabot',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.deepPurple,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  '¿Qué cita quieres buscar?',
-                  style: TextStyle(fontSize: 18),
-                ),
-                const SizedBox(height: 32),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.deepPurple,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32,
-                      vertical: 16,
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 24, bottom: 80),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Logo Citabot
+                    Image.asset(
+                      'assets/images/citabot.png',
+                      width: 120,
+                      height: 120,
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  icon: const Icon(Icons.car_repair, color: Colors.white),
-                  label: const Text(
-                    'Buscar cita ITV',
-                    style: TextStyle(color: Colors.white, fontSize: 18),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => ITVCitaScreen(token: _token),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Bienvenido a Citabot',
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.deepPurple,
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
-                const SizedBox(height: 32),
-                const Text(
-                  'Tu token FCM es:',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: SelectableText(
-                    _token ?? 'Obteniendo token...',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32.0),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      '¿Qué cita quieres buscar?',
+                      style: TextStyle(fontSize: 18),
+                    ),
+                    const SizedBox(height: 32),
+                    ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.grey[800],
+                        backgroundColor: Colors.deepPurple,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
+                          horizontal: 32,
+                          vertical: 16,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      icon: const Icon(
-                        Icons.notifications_off,
-                        color: Colors.white,
-                      ),
+                      icon: const Icon(Icons.car_repair, color: Colors.white),
                       label: const Text(
-                        'Dejar de recibir notificaciones',
-                        style: TextStyle(color: Colors.white),
+                        'Buscar cita ITV',
+                        style: TextStyle(color: Colors.white, fontSize: 18),
                       ),
-                      onPressed: () async {
-                        final confirmed = await showDialog<bool>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Confirmar baja'),
-                            content: const Text(
-                              '¿Estás seguro de que quieres dejar de recibir notificaciones?',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.of(context).pop(false),
-                                child: const Text('Cancelar'),
-                              ),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.red,
-                                ),
-                                onPressed: () =>
-                                    Navigator.of(context).pop(true),
-                                child: const Text('Sí, darme de baja'),
-                              ),
-                            ],
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const ITVCitaScreen(),
                           ),
                         );
-
-                        if (confirmed != true) return;
-                        if (!mounted) return;
-
-                        final scaffold = ScaffoldMessenger.of(context);
-                        scaffold.showSnackBar(
-                          const SnackBar(content: Text('Procesando baja...')),
-                        );
-                        final success =
-                            await UserService.unsubscribeFromNotifications();
-                        if (!mounted) return;
-                        scaffold.hideCurrentSnackBar();
-                        if (success) {
-                          scaffold.showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Te has dado de baja de las notificaciones',
-                              ),
-                            ),
-                          );
-                          setState(() {
-                            _token = null;
-                          });
-                        } else {
-                          scaffold.showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'No se pudo procesar la baja, inténtalo más tarde',
-                              ),
-                            ),
-                          );
-                        }
                       },
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32.0),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green[700],
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                    const SizedBox(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32.0),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.grey[800],
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.notifications_off,
+                            color: Colors.white,
+                          ),
+                          label: const Text(
+                            'Dejar de recibir notificaciones',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                          onPressed: () async {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: const Text('Confirmar baja'),
+                                content: const Text(
+                                  '¿Estás seguro de que quieres dejar de recibir notificaciones?',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(false),
+                                    child: const Text('Cancelar'),
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.red,
+                                    ),
+                                    onPressed: () =>
+                                        Navigator.of(context).pop(true),
+                                    child: const Text('Sí, darme de baja'),
+                                  ),
+                                ],
+                              ),
+                            );
+
+                            if (confirmed != true) return;
+                            if (!mounted) return;
+
+                            final scaffold = ScaffoldMessenger.of(context);
+                            scaffold.showSnackBar(
+                              const SnackBar(
+                                content: Text('Procesando baja...'),
+                              ),
+                            );
+                            final success =
+                                await UserService.unsubscribeFromNotifications();
+                            if (!mounted) return;
+                            scaffold.hideCurrentSnackBar();
+                            if (success) {
+                              scaffold.showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Te has dado de baja de las notificaciones',
+                                  ),
+                                ),
+                              );
+                            } else {
+                              scaffold.showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'No se pudo procesar la baja, inténtalo más tarde',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
                         ),
                       ),
-                      icon: const Icon(Icons.refresh, color: Colors.white),
-                      label: const Text(
-                        'Volver a suscribirse',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      onPressed: () async {
-                        final scaffold = ScaffoldMessenger.of(context);
-                        scaffold.showSnackBar(
-                          const SnackBar(content: Text('Re-suscribiendo...')),
-                        );
-                        await UserService.refreshToken();
-                        if (!mounted) return;
-                        scaffold.hideCurrentSnackBar();
-                        final token = UserService.getCurrentToken();
-                        if (token != null) {
-                          scaffold.showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Te has vuelto a suscribir a las notificaciones',
-                              ),
-                            ),
-                          );
-                          if (!mounted) return;
-                          setState(() {
-                            _token = token;
-                          });
-                        } else {
-                          scaffold.showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'No se pudo re-suscribir, inténtalo más tarde',
-                              ),
-                            ),
-                          );
-                        }
-                      },
                     ),
-                  ),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 32.0),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.green[700],
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          icon: const Icon(Icons.refresh, color: Colors.white),
+                          label: const Text(
+                            'Volver a suscribirse',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                          onPressed: () async {
+                            final scaffold = ScaffoldMessenger.of(context);
+                            scaffold.showSnackBar(
+                              const SnackBar(
+                                content: Text('Re-suscribiendo...'),
+                              ),
+                            );
+                            final success = await UserService.refreshToken();
+                            if (!mounted) return;
+                            scaffold.hideCurrentSnackBar();
+                            scaffold.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  success
+                                      ? 'Te has vuelto a suscribir a las notificaciones'
+                                      : 'No se pudo re-suscribir, inténtalo más tarde',
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           if (_isBannerAdReady && _bannerAd != null)
@@ -469,8 +350,7 @@ class _MyHomePageState extends State<MyHomePage> {
 }
 
 class ITVCitaScreen extends StatefulWidget {
-  final String? token;
-  const ITVCitaScreen({super.key, this.token});
+  const ITVCitaScreen({super.key});
 
   @override
   State<ITVCitaScreen> createState() => _ITVCitaScreenState();
@@ -486,13 +366,14 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
   bool cargandoEstaciones = false;
   bool cargandoTipos = false;
   bool servidorInicializando = false;
+  bool buscandoFechas = false;
   String mensajeCarga = "Cargando estaciones...";
 
   @override
   void initState() {
     super.initState();
     _bannerAd = BannerAd(
-      adUnitId: 'ca-app-pub-9610124391381160/2707419077',
+      adUnitId: Config.bannerAdUnitId,
       size: AdSize.banner,
       request: const AdRequest(),
       listener: BannerAdListener(
@@ -659,7 +540,9 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
       final storeId = estacionSeleccionada['store_id'];
       final url = Uri.parse('${Config.serviciosUrl}?store_id=$storeId');
       try {
-        final response = await http.get(url);
+        final response = await http
+            .get(url)
+            .timeout(const Duration(seconds: 15));
         if (response.statusCode == 200) {
           final data = jsonDecode(response.body);
           tiposVehiculo = List<Map<String, dynamic>>.from(
@@ -682,7 +565,12 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
   }
 
   Future<void> buscarFechas() async {
+    if (buscandoFechas) return;
     if (estacionSeleccionada == null || tipoSeleccionado == null) return;
+
+    setState(() {
+      buscandoFechas = true;
+    });
 
     final storeId = estacionSeleccionada['store_id'];
     final serviceId = tipoSeleccionado['service'];
@@ -691,41 +579,60 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
     );
 
     List<Map<String, dynamic>> fechasDisponibles = [];
+    bool errorRed = false;
 
     try {
-      final response = await http.get(
-        url,
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          'Pragma': 'no-cache',
-          'Expires': '0',
-        },
-      );
+      final response = await http
+          .get(
+            url,
+            headers: {
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+              'Expires': '0',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200 && response.body.isNotEmpty) {
-        final data = jsonDecode(response.body);
-        final fechas = data['fechas_horas'] as List<dynamic>?;
-
-        if (fechas != null && fechas.isNotEmpty) {
-          for (var f in fechas) {
-            final fecha = f['fecha'] ?? '';
-            final hora = f['hora'] ?? '';
-            if (fecha.isNotEmpty && hora.isNotEmpty) {
-              fechasDisponibles.add({
-                'fecha': fecha,
-                'hora': hora,
-                'store': storeId,
-                'service': serviceId,
-              });
-            }
-          }
-        }
+        fechasDisponibles = construirFechasDisponibles(
+          jsonDecode(response.body),
+          storeId: storeId,
+          serviceId: serviceId,
+        );
+      } else {
+        debugPrint(
+          'Error del servidor al buscar fechas: ${response.statusCode}',
+        );
+        errorRed = true;
       }
     } catch (e) {
       debugPrint('Error de conexión: $e');
+      errorRed = true;
     }
 
     if (!mounted) return;
+    setState(() {
+      buscandoFechas = false;
+    });
+
+    if (errorRed) {
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Error de conexión'),
+          content: const Text(
+            'No se pudieron consultar las fechas. Revisa tu conexión e inténtalo de nuevo.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
 
     if (fechasDisponibles.isEmpty) {
       showDialog(
@@ -747,12 +654,7 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
     }
 
     // Agrupar por fecha
-    final Map<String, List<Map<String, dynamic>>> fechasPorDia = {};
-    for (var cita in fechasDisponibles) {
-      final fecha = cita['fecha'];
-      if (!fechasPorDia.containsKey(fecha)) fechasPorDia[fecha] = [];
-      fechasPorDia[fecha]!.add(cita);
-    }
+    final fechasPorDia = agruparFechasPorDia(fechasDisponibles);
 
     showDialog(
       context: context,
@@ -789,8 +691,11 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
                         ),
                         tooltip: 'Reservar cita',
                         onPressed: () async {
-                          final reservaUrl =
-                              'https://citaitvsitval.com/?store=${cita['store']}&service=${cita['service']}&date=${cita['fecha']}';
+                          final reservaUrl = Config.reservaUrl(
+                            store: '${cita['store']}',
+                            service: '${cita['service']}',
+                            date: '${cita['fecha']}',
+                          );
                           final uri = Uri.parse(reservaUrl);
                           if (await canLaunchUrl(uri)) {
                             await launchUrl(
@@ -822,13 +727,10 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.deepPurple,
         title: const Text('Buscar Cita ITV'),
-        centerTitle: true,
-        elevation: 4,
         actions: [
           IconButton(
-            icon: const Icon(Icons.favorite, color: Colors.white),
+            icon: const Icon(Icons.favorite),
             onPressed: () {
               Navigator.push(
                 context,
@@ -989,19 +891,35 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
                   if (estacionSeleccionada != null && tipoSeleccionado != null)
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
+                        backgroundColor: buscandoFechas
+                            ? Colors.grey[600]
+                            : Colors.green,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      icon: const Icon(Icons.search, color: Colors.white),
-                      label: const Text(
-                        'Buscar Fechas Disponibles',
-                        style: TextStyle(color: Colors.white, fontSize: 16),
+                      icon: buscandoFechas
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.search, color: Colors.white),
+                      label: Text(
+                        buscandoFechas
+                            ? 'Buscando fechas...'
+                            : 'Buscar Fechas Disponibles',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                        ),
                       ),
-                      onPressed: buscarFechas,
+                      onPressed: buscandoFechas ? null : buscarFechas,
                     ),
                   const SizedBox(height: 80), // Espacio para el banner
                 ],

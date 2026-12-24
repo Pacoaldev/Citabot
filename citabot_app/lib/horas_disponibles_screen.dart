@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'config.dart';
 
 class HorasDisponiblesScreen extends StatefulWidget {
   final Map<String, List<Map<String, dynamic>>> fechasAgrupadas;
@@ -25,7 +26,7 @@ class _HorasDisponiblesScreenState extends State<HorasDisponiblesScreen> {
   void initState() {
     super.initState();
     _bannerAd = BannerAd(
-      adUnitId: 'ca-app-pub-9610124391381160/2707419077',
+      adUnitId: Config.bannerAdUnitId,
       size: AdSize.banner,
       request: const AdRequest(),
       listener: BannerAdListener(
@@ -54,17 +55,13 @@ class _HorasDisponiblesScreenState extends State<HorasDisponiblesScreen> {
     required String service,
     required String date,
   }) {
-    return 'https://citaitvsitval.com/?store=$store&service=$service&date=$date';
+    return Config.reservaUrl(store: store, service: service, date: date);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.deepPurple,
-        title: const Text('Horas disponibles'),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text('Horas disponibles')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

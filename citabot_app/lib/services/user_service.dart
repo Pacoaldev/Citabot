@@ -21,16 +21,80 @@ class UserService {
 
   // State variables
   static String? _currentToken;
+  static String? _registeredToken;
   static String? _userId;
+
+  // Shared local notifications plugin (one instance per isolate)
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+  static bool _localNotificationsInitialized = false;
+  static bool _handlersAttached = false;
 
   // Storage keys
   static const String _userIdKey = 'user_id';
   static const String _lastUsagePingKey = 'last_usage_ping';
   static const String _localUserIdKey = 'local_user_id';
+  static const String _notificationsEnabledKey = 'notifications_enabled';
+
+  /// Whether the user wants to receive notifications (defaults to true).
+  static Future<bool> areNotificationsEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_notificationsEnabledKey) ?? true;
+  }
+
+  /// Persist the user's notification preference.
+  static Future<void> setNotificationsEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_notificationsEnabledKey, enabled);
+  }
+
+  /// Initialize the local notifications plugin once per isolate.
+  static Future<void> initializeLocalNotifications() async {
+    if (_localNotificationsInitialized) return;
+    const AndroidInitializationSettings initializationSettingsAndroid =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const InitializationSettings initializationSettings =
+        InitializationSettings(android: initializationSettingsAndroid);
+    await _localNotifications.initialize(
+      initializationSettings,
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
+        debugPrint('Notification tapped: ${response.payload}');
+      },
+    );
+    _localNotificationsInitialized = true;
+  }
+
+  /// Show a local notification for an FCM message (foreground or background).
+  static Future<void> showLocalNotification(RemoteMessage message) async {
+    await initializeLocalNotifications();
+    const AndroidNotificationDetails androidPlatformChannelSpecifics =
+        AndroidNotificationDetails(
+          'citabot_channel',
+          'Citabot Notifications',
+          channelDescription: 'Notificaciones de citas ITV disponibles',
+          importance: Importance.max,
+          priority: Priority.high,
+          showWhen: true,
+          icon: '@mipmap/ic_launcher',
+        );
+    const NotificationDetails platformChannelSpecifics = NotificationDetails(
+      android: androidPlatformChannelSpecifics,
+    );
+    await _localNotifications.show(
+      message.hashCode,
+      message.notification?.title ?? 'Nueva cita disponible',
+      message.notification?.body ?? 'Hay una nueva cita ITV disponible',
+      platformChannelSpecifics,
+    );
+  }
 
   /// Initialize complete user service (notifications + tracking)
   static Future<void> initialize() async {
     debugPrint('🚀 Initializing UserService...');
+
+    // Attach message/token listeners even if notifications are currently
+    // disabled, so re-subscribing later works without an app restart.
+    _setupMessageHandlers();
 
     // 1. Get or create user ID
     await _initializeUserId();
@@ -127,6 +191,11 @@ class UserService {
       return;
     }
 
+    if (!await areNotificationsEnabled()) {
+      debugPrint('🔕 Notifications disabled by user');
+      return;
+    }
+
     try {
       // Request permissions
       NotificationSettings settings = await _firebaseMessaging
@@ -157,28 +226,38 @@ class UserService {
   }
 
   /// Get FCM token and register with backend
-  static Future<void> _getAndRegisterToken() async {
+  static Future<bool> _getAndRegisterToken({bool force = false}) async {
     try {
-      String? token = await _firebaseMessaging.getToken();
-      if (token != null && token != _currentToken) {
-        _currentToken = token;
+      String? token = await _firebaseMessaging.getToken().timeout(
+        const Duration(seconds: 10),
+      );
+      if (token == null) return false;
+      _currentToken = token;
 
-        // Get current favorites
-        final prefs = await SharedPreferences.getInstance();
-        List<String> favoritos = prefs.getStringList('favoritos') ?? [];
+      if (!force && token == _registeredToken) return true;
 
-        // Register with backend
-        await _registerTokenWithBackend(token, favoritos: favoritos);
+      // Get current favorites
+      final prefs = await SharedPreferences.getInstance();
+      List<String> favoritos = prefs.getStringList('favoritos') ?? [];
 
+      // Register with backend
+      final registered = await _registerTokenWithBackend(
+        token,
+        favoritos: favoritos,
+      );
+      if (registered) {
+        _registeredToken = token;
         debugPrint('🎯 FCM token registered: ${token.substring(0, 20)}...');
       }
+      return registered;
     } catch (e) {
       debugPrint('❌ Error getting FCM token: $e');
+      return false;
     }
   }
 
   /// Register FCM token with backend
-  static Future<void> _registerTokenWithBackend(
+  static Future<bool> _registerTokenWithBackend(
     String token, {
     List<String>? favoritos,
   }) async {
@@ -193,11 +272,13 @@ class UserService {
     while (attempt < maxRetries) {
       attempt++;
       try {
-        final response = await http.post(
-          Uri.parse(Config.registerTokenUrl),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode(body),
-        );
+        final response = await http
+            .post(
+              Uri.parse(Config.registerTokenUrl),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            )
+            .timeout(const Duration(seconds: 10));
 
         if (response.statusCode == 200) {
           try {
@@ -210,7 +291,7 @@ class UserService {
               '✅ Token registered but failed to parse response body: $e',
             );
           }
-          return;
+          return true;
         } else {
           // Log response body to help diagnose 5xx/502 responses from backend
           String respBody = response.body;
@@ -239,7 +320,7 @@ class UserService {
           debugPrint(
             '⚠️ Giving up token registration after ${response.statusCode} error',
           );
-          return;
+          return false;
         }
       } catch (e) {
         debugPrint('❌ Error sending token to backend (attempt $attempt): $e');
@@ -247,13 +328,17 @@ class UserService {
           await Future.delayed(Duration(milliseconds: 500 * attempt));
           continue;
         }
-        return;
+        return false;
       }
     }
+    return false;
   }
 
   /// Setup FCM message handlers
   static void _setupMessageHandlers() {
+    if (_handlersAttached) return;
+    _handlersAttached = true;
+
     // Handle messages when app is in foreground
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       debugPrint(
@@ -279,48 +364,30 @@ class UserService {
         _handleNotificationTap(message);
       }
     });
+
+    // Re-register the device when FCM rotates the token
+    _firebaseMessaging.onTokenRefresh.listen((newToken) async {
+      debugPrint('🔄 FCM token refreshed');
+      _currentToken = newToken;
+      if (!await areNotificationsEnabled()) return;
+      final prefs = await SharedPreferences.getInstance();
+      final favoritos = prefs.getStringList('favoritos') ?? [];
+      final registered = await _registerTokenWithBackend(
+        newToken,
+        favoritos: favoritos,
+      );
+      if (registered) {
+        _registeredToken = newToken;
+        debugPrint('✅ Refreshed token registered with backend');
+      }
+    });
   }
 
   /// Show in-app notification
   static void _showInAppNotification(RemoteMessage message) {
     // Show local notification even when app is in foreground
-    _showLocalNotificationFromService(message);
+    showLocalNotification(message);
     debugPrint('📱 In-app notification: ${message.notification?.body}');
-  }
-
-  /// Show local notification from service
-  static Future<void> _showLocalNotificationFromService(
-    RemoteMessage message,
-  ) async {
-    try {
-      // Import the local notifications plugin
-      final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-          FlutterLocalNotificationsPlugin();
-
-      const AndroidNotificationDetails androidPlatformChannelSpecifics =
-          AndroidNotificationDetails(
-            'citabot_channel',
-            'Citabot Notifications',
-            channelDescription: 'Notificaciones de citas ITV disponibles',
-            importance: Importance.max,
-            priority: Priority.high,
-            showWhen: true,
-            icon: '@mipmap/ic_launcher',
-          );
-
-      const NotificationDetails platformChannelSpecifics = NotificationDetails(
-        android: androidPlatformChannelSpecifics,
-      );
-
-      await flutterLocalNotificationsPlugin.show(
-        message.hashCode,
-        message.notification?.title ?? 'Nueva cita disponible',
-        message.notification?.body ?? 'Hay una nueva cita ITV disponible',
-        platformChannelSpecifics,
-      );
-    } catch (e) {
-      debugPrint('Error showing local notification: $e');
-    }
   }
 
   /// Handle notification tap
@@ -344,11 +411,13 @@ class UserService {
     }
 
     try {
-      final response = await http.post(
-        Uri.parse('${Config.baseUrl}/update-favorites'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'token': _currentToken!, 'favoritos': favoritos}),
-      );
+      final response = await http
+          .post(
+            Uri.parse('${Config.baseUrl}/update-favorites'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': _currentToken!, 'favoritos': favoritos}),
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         debugPrint('✅ Favorites updated successfully in backend');
@@ -360,9 +429,10 @@ class UserService {
     }
   }
 
-  /// Refresh FCM token
-  static Future<void> refreshToken() async {
-    await _getAndRegisterToken();
+  /// Refresh FCM token and register it again. Returns true on success.
+  static Future<bool> refreshToken() async {
+    await setNotificationsEnabled(true);
+    return _getAndRegisterToken(force: true);
   }
 
   /// Get current user ID
@@ -378,6 +448,7 @@ class UserService {
       await prefs.remove(_userIdKey);
       await prefs.remove(_lastUsagePingKey);
       await prefs.remove(_localUserIdKey);
+      await prefs.remove(_notificationsEnabledKey);
 
       // Sign out from Firebase
       try {
@@ -388,6 +459,7 @@ class UserService {
 
       _userId = null;
       _currentToken = null;
+      _registeredToken = null;
 
       debugPrint('🔄 User data reset successfully');
     } catch (e) {
@@ -395,23 +467,44 @@ class UserService {
     }
   }
 
-  /// Unsubscribe from notifications: unregister token on backend and delete local token
+  /// Unsubscribe from notifications: unregister token on backend, delete
+  /// local token and persist the preference so it survives app restarts.
   static Future<bool> unsubscribeFromNotifications() async {
-    if (_currentToken == null) {
-      debugPrint('⚠️ No token to unsubscribe');
-      return false;
+    String? token = _currentToken;
+    if (token == null) {
+      try {
+        token = await _firebaseMessaging.getToken().timeout(
+          const Duration(seconds: 10),
+        );
+      } catch (e) {
+        debugPrint('⚠️ Could not get FCM token before unsubscribing: $e');
+      }
+    }
+
+    if (token == null) {
+      // Nothing registered on this device, but persist the user's intent.
+      await setNotificationsEnabled(false);
+      _currentToken = null;
+      _registeredToken = null;
+      return true;
     }
 
     try {
       final url = Uri.parse('${Config.baseUrl}/unregister-token');
-      final response = await http.delete(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'token': _currentToken}),
-      );
+      final response = await http
+          .delete(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token}),
+          )
+          .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         debugPrint('🗑️ Token unregistered on backend');
+
+        // Persist the preference so a restart does not re-subscribe the user.
+        await setNotificationsEnabled(false);
+        _registeredToken = null;
 
         // Delete token on device
         try {
