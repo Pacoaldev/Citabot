@@ -37,6 +37,24 @@ Citabot is a Flutter app for Android that automates the search for available app
 - **Intelligent caching**: 30-minute cache with background refresh
 - **Environment-based configuration**: Separate settings for development and production
 
+## Disclaimer & Official Sources
+Citabot is an independent app. It is not affiliated with, sponsored by, or endorsed by the
+Dirección General de Tráfico (DGT), any ministry, regional government, or any other public
+body, and it does not provide public services on their behalf.
+
+Appointment information shown in the app is a helper only and may differ from the official
+one. Always verify and book through the official channels:
+
+- DGT — ITV stations: https://www.dgt.es/conoce-la-dgt/con-quien-trabajamos/itv/index.html
+- Punto de Acceso General: https://sede.administracion.gob.es
+- Junta de Andalucía — Cita para la ITV: https://www.juntadeandalucia.es/organismos/universidadindustriaenergiaeinnovacion/areas/industria/vehiculos/paginas/inspeccion-itv.html
+- Gobierno de Aragón — ITV appointment: https://www.aragon.es/es/itv/concertacion-cita-previa
+- Junta de Extremadura — Cita Previa ITV: https://itvcitaprevia.juntaex.es/
+
+In-app the disclaimer and these links live in the "Fuentes oficiales" screen (info icon in the
+app bar of the home and ITV search screens). The Google Play listing text is in
+`PLAY_STORE_DESCRIPTION.md`.
+
 ## Requirements
 
 - Flutter 3.x

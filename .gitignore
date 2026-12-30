@@ -336,3 +336,5 @@ key.properties
 **/secrets.json
 **/private_key*
 **/client_secret*
+# Store listing copy kept local (Play Console paste sheet)
+/PLAY_STORE_DESCRIPTION.md
