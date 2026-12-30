@@ -30,4 +30,43 @@ class Config {
   }) => 'https://citaitvsitval.com/?store=$store&service=$service&date=$date';
 
   // Note: installation/usage tracking endpoints removed
+
+  // Google Play "Deceptive Claims" compliance: official government sources the
+  // app's appointment information refers to, and the non-affiliation disclaimer.
+  static const String legalDisclaimer =
+      'Citabot es una aplicación independiente. No está asociada, patrocinada ni '
+      'avalada por la Dirección General de Tráfico (DGT), ningún ministerio, '
+      'comunidad autónoma, ayuntamiento ni ninguna otra entidad pública, y no '
+      'presta servicios públicos en su nombre. La información de estaciones, '
+      'servicios y fechas disponibles se ofrece solo como ayuda para localizar '
+      'citas y puede no coincidir con la información oficial; consulta y realiza '
+      'siempre la reserva en los canales oficiales indicados abajo.';
+
+  static const String shortDisclaimer =
+      'App independiente y no oficial. No representamos a ninguna entidad pública.';
+
+  static const List<Map<String, String>> officialSources = [
+    {
+      'name': 'DGT - Estaciones ITV (Ministerio del Interior)',
+      'url':
+          'https://www.dgt.es/conoce-la-dgt/con-quien-trabajamos/itv/index.html',
+    },
+    {
+      'name': 'Punto de Acceso General (Administración General del Estado)',
+      'url': 'https://sede.administracion.gob.es',
+    },
+    {
+      'name': 'Junta de Andalucía - Cita para la ITV',
+      'url':
+          'https://www.juntadeandalucia.es/organismos/universidadindustriaenergiaeinnovacion/areas/industria/vehiculos/paginas/inspeccion-itv.html',
+    },
+    {
+      'name': 'Gobierno de Aragón - ITV, concertación de cita previa',
+      'url': 'https://www.aragon.es/es/itv/concertacion-cita-previa',
+    },
+    {
+      'name': 'Junta de Extremadura - Cita Previa ITV',
+      'url': 'https://itvcitaprevia.juntaex.es/',
+    },
+  ];
 }

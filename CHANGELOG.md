@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.26] - 2025-12-27 (versionCode 27)
+### Añadido
+- Pantalla "Fuentes oficiales" con el aviso de no afiliación y enlaces a las fuentes públicas originales (DGT, Punto de Acceso General y portales autonómicos de ITV).
+- Acceso a esa pantalla desde la barra superior de Inicio y de Buscar Cita ITV.
+- Aviso visible de app independiente y no oficial en la pantalla principal y en el diálogo de fechas disponibles.
+### Corregido
+- Cumplimiento de la política de afirmaciones engañosas de Google Play: se declara que la app no representa a ninguna entidad pública y se enlazan las fuentes gubernamentales.
+
 ## [1.0.25] - 2026-12-24 (versionCode 26)
 
 ### Corregido

@@ -13,6 +13,7 @@ import 'favoritos_screen.dart';
 import 'categorias_servicio.dart';
 import 'services/user_service.dart';
 import 'utils/fechas.dart';
+import 'fuentes_oficiales_screen.dart';
 
 // Handler global para notificaciones en background
 @pragma('vm:entry-point')
@@ -133,7 +134,23 @@ class _MyHomePageState extends State<MyHomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Citabot')),
+      appBar: AppBar(
+        title: const Text('Citabot'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Fuentes oficiales',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const FuentesOficialesScreen(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: Stack(
         children: [
           Container(
@@ -323,6 +340,32 @@ class _MyHomePageState extends State<MyHomePage> {
                               ),
                             );
                           },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    // Visible disclaimer and link to the official sources
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                      child: TextButton.icon(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) =>
+                                  const FuentesOficialesScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.account_balance,
+                          size: 18,
+                          color: Colors.black54,
+                        ),
+                        label: const Text(
+                          '${Config.shortDisclaimer} Ver fuentes oficiales',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                       ),
                     ),
@@ -664,53 +707,64 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
           width: double.maxFinite,
           child: ListView(
             shrinkWrap: true,
-            children: fechasPorDia.entries.map((entry) {
-              final fecha = entry.key;
-              final citas = entry.value;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8.0),
-                    child: Text(
-                      fecha,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                  ...citas.map(
-                    (cita) => ListTile(
-                      dense: true,
-                      title: Text(cita['hora']),
-                      trailing: IconButton(
-                        icon: const Icon(
-                          Icons.open_in_new,
-                          color: Colors.deepPurple,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8.0),
+                child: Text(
+                  'App independiente y no oficial. La reserva se abre en la '
+                  'web de la estación; confirma siempre los datos en la fuente '
+                  'oficial.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ),
+              ...fechasPorDia.entries.map((entry) {
+                final fecha = entry.key;
+                final citas = entry.value;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+                      child: Text(
+                        fecha,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
                         ),
-                        tooltip: 'Reservar cita',
-                        onPressed: () async {
-                          final reservaUrl = Config.reservaUrl(
-                            store: '${cita['store']}',
-                            service: '${cita['service']}',
-                            date: '${cita['fecha']}',
-                          );
-                          final uri = Uri.parse(reservaUrl);
-                          if (await canLaunchUrl(uri)) {
-                            await launchUrl(
-                              uri,
-                              mode: LaunchMode.externalApplication,
-                            );
-                          }
-                        },
                       ),
                     ),
-                  ),
-                  const Divider(),
-                ],
-              );
-            }).toList(),
+                    ...citas.map(
+                      (cita) => ListTile(
+                        dense: true,
+                        title: Text(cita['hora']),
+                        trailing: IconButton(
+                          icon: const Icon(
+                            Icons.open_in_new,
+                            color: Colors.deepPurple,
+                          ),
+                          tooltip: 'Reservar cita',
+                          onPressed: () async {
+                            final reservaUrl = Config.reservaUrl(
+                              store: '${cita['store']}',
+                              service: '${cita['service']}',
+                              date: '${cita['fecha']}',
+                            );
+                            final uri = Uri.parse(reservaUrl);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                    const Divider(),
+                  ],
+                );
+              }).toList(),
+            ],
           ),
         ),
         actions: [
@@ -729,6 +783,18 @@ class _ITVCitaScreenState extends State<ITVCitaScreen> {
       appBar: AppBar(
         title: const Text('Buscar Cita ITV'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Fuentes oficiales',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const FuentesOficialesScreen(),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.favorite),
             onPressed: () {
